@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fall Detection Companion App</title>
+  <!-- Tailwind CSS for UI styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome for icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @keyframes pulse-red {
+      0%, 100% { background-color: #ef4444; transform: scale(1); }
+      50% { background-color: #b91c1c; transform: scale(1.03); }
+    }
+    @keyframes pulse-yellow {
+      0%, 100% { background-color: #eab308; transform: scale(1); }
+      50% { background-color: #a16207; transform: scale(1.03); }
+    }
+    .status-warning {
+      animation: pulse-yellow 1.5s infinite;
+    }
+    .status-sos {
+      animation: pulse-red 1s infinite;
+    }
+  </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col font-sans">
+
+  <!-- Header -->
+  <header class="bg-gray-800 border-b border-gray-700 py-4 px-6 shadow-md">
+    <div class="max-w-md mx-auto flex justify-between items-center">
+      <h1 class="text-xl font-bold flex items-center gap-2 text-rose-500">
+        <i class="fa-solid fa-heart-pulse"></i> FallGuard Link
+      </h1>
+      <span id="connection-badge" class="bg-red-500/20 text-red-400 border border-red-500/30 text-xs px-2.5 py-1 rounded-full font-semibold">
+        Disconnected
+      </span>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-grow p-4 max-w-md mx-auto w-full space-y-6">
+
+    <!-- Connection Controller -->
+    <div class="bg-gray-800 p-5 rounded-2xl border border-gray-700 shadow-lg text-center space-y-4">
+      <div class="flex justify-center">
+        <div id="bt-icon-wrapper" class="w-16 h-16 rounded-full bg-gray-700 flex items-center justify-center text-2xl text-gray-400 transition-all duration-300">
+          <i class="fa-solid fa-bluetooth"></i>
+        </div>
+      </div>
+      <div>
+        <h2 class="text-lg font-bold">Wearable Connection</h2>
+        <p class="text-gray-400 text-xs mt-1">Connect to your ESP32 device to start real-time monitoring.</p>
+      </div>
+      <button id="btn-connect" class="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md transition duration-200">
+        Connect Wearable
+      </button>
+      <button id="btn-disconnect" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-semibold py-3 px-4 rounded-xl shadow-md transition duration-200 hidden">
+        Disconnect Device
+      </button>
+    </div>
+
+    <!-- Status & Alert Board -->
+    <div id="status-card" class="bg-gray-800 p-6 rounded-2xl border border-gray-700 shadow-lg transition-all duration-300 flex flex-col items-center justify-center space-y-4 min-h-[220px]">
+      <span class="text-gray-400 text-sm font-semibold uppercase tracking-wider">Device Status</span>
+      <div id="status-icon-container" class="text-5xl text-gray-500">
+        <i class="fa-solid fa-hourglass-start"></i>
+      </div>
+      <div class="text-center">
+        <span id="status-text" class="text-2xl font-black text-gray-300">Awaiting Connection</span>
+        <p id="status-desc" class="text-gray-400 text-xs mt-1">Please connect your FALL_ALERT device.</p>
+      </div>
+
+      <!-- Action Buttons (Hidden when safe/idle) -->
+      <div id="alert-actions" class="w-full pt-4 space-y-2 hidden">
+        <button id="btn-remote-cancel" class="w-full bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-md transition duration-200">
+          <i class="fa-solid fa-shield-halved mr-1"></i> Remotely Cancel Alert
+        </button>
+      </div>
+    </div>
+
+    <!-- Battery & Health Info -->
+    <div class="grid grid-cols-2 gap-4">
+      <div class="bg-gray-800 p-4 rounded-2xl border border-gray-700 shadow-md flex items-center space-x-3">
+        <div class="text-2xl text-emerald-400"><i class="fa-solid fa-battery-three-quarters"></i></div>
+        <div>
+          <span class="block text-xs text-gray-400">Wearable Battery</span>
+          <span id="battery-level" class="text-lg font-bold">--%</span>
+        </div>
+      </div>
+      <div class="bg-gray-800 p-4 rounded-2xl border border-gray-700 shadow-md flex items-center space-x-3">
+        <div class="text-2xl text-blue-400"><i class="fa-solid fa-location-crosshairs"></i></div>
+        <div>
+          <span class="block text-xs text-gray-400">Simulated GPS</span>
+          <span id="gps-status" class="text-sm font-bold text-gray-300">Searching...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Caregiver Setup -->
+    <div class="bg-gray-800 p-5 rounded-2xl border border-gray-700 shadow-md space-y-3">
+      <h3 class="font-bold text-sm text-gray-300 flex items-center gap-1">
+        <i class="fa-solid fa-user-shield text-blue-400"></i> Caregiver Settings
+      </h3>
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="block text-gray-400 mb-1">Caregiver Email</label>
+          <input id="caregiver-email" type="email" placeholder="caregiver@university.edu" class="w-full bg-gray-900 border border-gray-700 rounded-lg p-2.5 text-gray-200 focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-gray-400 mb-1">Alert Message Type</label>
+          <select id="msg-type" class="w-full bg-gray-900 border border-gray-700 rounded-lg p-2.5 text-gray-200 focus:outline-none focus:border-blue-500">
+            <option value="sim">Simulate API Trigger</option>
+            <option value="link">Generate Web SOS Link</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- System Log Console -->
+    <div class="bg-gray-950 rounded-2xl border border-gray-800 p-4 space-y-2 shadow-inner">
+      <div class="flex justify-between items-center border-b border-gray-800 pb-2">
+        <span class="text-xs font-bold text-gray-400 tracking-wider uppercase">Event Log</span>
+        <button id="btn-clear-log" class="text-[10px] text-gray-500 hover:text-gray-300 underline">Clear</button>
+      </div>
+      <div id="log-console" class="h-32 overflow-y-auto text-[11px] font-mono text-gray-400 space-y-1 scrollbar-thin">
+        <div>[System Ready] App loaded. Connect wearable device to proceed.</div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Audio elements for Phone Sirens -->
+  <audio id="audio-alarm" loop src="https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav"></audio>
+
+  <!-- Notification Modal / Warning UI -->
+  <div id="sim-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-gray-800 border border-gray-700 max-w-sm w-full rounded-2xl p-6 shadow-2xl space-y-4">
+      <div class="text-center text-rose-500 text-4xl">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h3 class="text-lg font-bold text-center">Simulated Emergency Dispatch!</h3>
+      <p id="sim-modal-text" class="text-xs text-gray-400 leading-relaxed"></p>
+      <button id="btn-close-modal" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 rounded-xl text-sm">
+        Dismiss Setup Info
+      </button>
+    </div>
+  </div>
+
+  <footer class="text-center py-6 text-xs text-gray-600 mt-auto">
+    Wearable Fall Detection System Project &copy; 2026
+  </footer>
+
+  <script>
+    // UUID configurations matching FallDetectionSystem.ino
+    const SERVICE_UUID = "12345678-1234-1234-1234-1234567890ab";
+    const STATUS_CHAR_UUID = "12345678-1234-1234-1234-1234567890ac";
+    const BATTERY_SERVICE_UUID = 0x180F;
+    const BATTERY_CHAR_UUID = 0x2A19;
+
+    let device = null;
+    let statusCharacteristic = null;
+    let batteryCharacteristic = null;
+    
+    // UI Elements
+    const btnConnect = document.getElementById('btn-connect');
+    const btnDisconnect = document.getElementById('btn-disconnect');
+    const btnRemoteCancel = document.getElementById('btn-remote-cancel');
+    const badge = document.getElementById('connection-badge');
+    const statusCard = document.getElementById('status-card');
+    const statusIconContainer = document.getElementById('status-icon-container');
+    const statusText = document.getElementById('status-text');
+    const statusDesc = document.getElementById('status-desc');
+    const alertActions = document.getElementById('alert-actions');
+    const btIconWrapper = document.getElementById('bt-icon-wrapper');
+    const batteryLevelDisplay = document.getElementById('battery-level');
+    const gpsStatusDisplay = document.getElementById('gps-status');
+    const logConsole = document.getElementById('log-console');
+    const btnClearLog = document.getElementById('btn-clear-log');
+    const audioAlarm = document.getElementById('audio-alarm');
+    
+    // Caregiver Inputs
+    const inputEmail = document.getElementById('caregiver-email');
+    const selectMsgType = document.getElementById('msg-type');
+    const simModal = document.getElementById('sim-modal');
+    const simModalText = document.getElementById('sim-modal-text');
+    const btnCloseModal = document.getElementById('btn-close-modal');
+
+    // Logs an event in the virtual console
+    function addLog(message) {
+      const timestamp = new Date().toLocaleTimeString();
+      const div = document.createElement('div');
+      div.innerHTML = `<span class="text-gray-600">[${timestamp}]</span> ${message}`;
+      logConsole.appendChild(div);
+      logConsole.scrollTop = logConsole.scrollHeight;
+    }
+
+    btnClearLog.addEventListener('click', () => {
+      logConsole.innerHTML = '<div>[Logs Cleared]</div>';
+    });
+
+    // Handle smartphone geolocation mapping
+    function requestLocation() {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            const lat = position.coords.latitude.toFixed(5);
+            const lon = position.coords.longitude.toFixed(5);
+            gpsStatusDisplay.textContent = `${lat}, ${lon}`;
+            addLog(`GPS location locked: ${lat}, ${lon}`);
+          },
+          (error) => {
+            gpsStatusDisplay.textContent = "Simulated Location";
+            addLog("GPS permission denied. Using campus mock coordinates.");
+          }
+        );
+      } else {
+        gpsStatusDisplay.textContent = "Not Supported";
+      }
+    }
+
+    // Connect to Web BLE device
+    btnConnect.addEventListener('click', async () => {
+      addLog("Initializing Bluetooth device search...");
+      try {
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ name: "FALL_ALERT" }],
+          optionalServices: [SERVICE_UUID, BATTERY_SERVICE_UUID]
+        });
+
+        addLog(`Found device: ${device.name}. Connecting to GATT Server...`);
+        badge.textContent = "Connecting...";
+        badge.className = "bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs px-2.5 py-1 rounded-full font-semibold";
+
+        const server = await device.gatt.connect();
+        addLog("GATT Connection established! Querying Services...");
+
+        // Get Custom Alert Service
+        const alertService = await server.getPrimaryService(SERVICE_UUID);
+        statusCharacteristic = await alertService.getCharacteristic(STATUS_CHAR_UUID);
+        
+        // Start notifications on status
+        await statusCharacteristic.startNotifications();
+        statusCharacteristic.addEventListener('characteristicvaluechanged', handleStatusChange);
+        
+        // Get Battery Service
+        try {
+          const batteryService = await server.getPrimaryService(BATTERY_SERVICE_UUID);
+          batteryCharacteristic = await batteryService.getCharacteristic(BATTERY_CHAR_UUID);
+          await batteryCharacteristic.startNotifications();
+          batteryCharacteristic.addEventListener('characteristicvaluechanged', handleBatteryChange);
+          
+          // Initial Battery Read
+          const initBatteryVal = await batteryCharacteristic.readValue();
+          updateBatteryUI(initBatteryVal.getUint8(0));
+        } catch (e) {
+          addLog("Optional Battery service unavailable on this hardware layout.");
+        }
+
+        // Connection Success UI Changes
+        badge.textContent = "Connected";
+        badge.className = "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs px-2.5 py-1 rounded-full font-semibold";
+        
+        btnConnect.classList.add('hidden');
+        btnDisconnect.classList.remove('hidden');
+        
+        btIconWrapper.className = "w-16 h-16 rounded-full bg-emerald-600 flex items-center justify-center text-2xl text-white";
+        
+        device.addEventListener('gattserverdisconnected', onDeviceDisconnected);
+        requestLocation();
+        
+        // Read initial state
+        const initialVal = await statusCharacteristic.readValue();
+        const initialText = new TextDecoder().decode(initialVal);
+        processDeviceState(initialText);
+
+      } catch (err) {
+        addLog(`<span class="text-red-500">Error: ${err.message}</span>`);
+        badge.textContent = "Failed";
+        badge.className = "bg-red-500/20 text-red-400 border border-red-500/30 text-xs px-2.5 py-1 rounded-full font-semibold";
+      }
+    });
+
+    // Disconnect BLE
+    btnDisconnect.addEventListener('click', () => {
+      if (device && device.gatt.connected) {
+        device.gatt.disconnect();
+      }
+    });
+
+    // FIX: Changed double quotes to single quotes to resolve nested unescaped quote syntax errors
+    function onDeviceDisconnected() {
+      addLog('<span class="text-red-400">Device disconnected! Monitoring paused.</span>');
+      
+      badge.textContent = "Disconnected";
+      badge.className = "bg-red-500/20 text-red-400 border border-red-500/30 text-xs px-2.5 py-1 rounded-full font-semibold";
+      
+      btnConnect.classList.remove('hidden');
+      btnDisconnect.classList.add('hidden');
+      
+      btIconWrapper.className = "w-16 h-16 rounded-full bg-gray-700 flex items-center justify-center text-2xl text-gray-400";
+      
+      audioAlarm.pause();
+      audioAlarm.currentTime = 0;
+      
+      processDeviceState("DISCONNECTED");
+    }
+
+    // Parse notification responses
+    function handleStatusChange(event) {
+      const value = event.target.value;
+      const text = new TextDecoder().decode(value);
+      processDeviceState(text);
+    }
+
+    function handleBatteryChange(event) {
+      const value = event.target.value;
+      updateBatteryUI(value.getUint8(0));
+    }
+
+    function updateBatteryUI(percent) {
+      batteryLevelDisplay.textContent = `${percent}%`;
+      addLog(`Battery level update: ${percent}%`);
+    }
+
+    // Core companion logic engine
+    function processDeviceState(state) {
+      addLog(`Status Event: <b>${state}</b>`);
+      
+      // Stop alarm music by default
+      audioAlarm.pause();
+      
+      // Clear alert animation states
+      statusCard.className = "bg-gray-800 p-6 rounded-2xl border border-gray-700 shadow-lg flex flex-col items-center justify-center space-y-4 min-h-[220px]";
+      alertActions.classList.add('hidden');
+
+      switch (state) {
+        case "IDLE":
+          statusIconContainer.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
+          statusText.textContent = "System Safe";
+          statusText.className = "text-2xl font-black text-emerald-400";
+          statusDesc.textContent = "Active monitor is operating normally.";
+          break;
+
+        case "FALL_ALERT":
+          // User is warned, local buzzer is buzzing. Play a warning chime on phone.
+          statusCard.classList.add('status-warning');
+          statusIconContainer.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-white"></i>';
+          statusText.textContent = "FALL ALERTED!";
+          statusText.className = "text-2xl font-black text-white";
+          statusDesc.textContent = "Pre-warning countdown active on wearer's module.";
+          alertActions.classList.remove('hidden');
+          
+          // Play loud localized alert chime
+          audioAlarm.play().catch(() => addLog("System Audio blocked by browser interaction policies. Tap anywhere first."));
+          break;
+
+        case "SOS":
+          // SOS Sent! 10-second window closed. Urgent actions required.
+          statusCard.classList.add('status-sos');
+          statusIconContainer.innerHTML = '<i class="fa-solid fa-skull-crossbones text-white"></i>';
+          statusText.textContent = "CRITICAL SOS!";
+          statusText.className = "text-2xl font-black text-white";
+          statusDesc.textContent = "A fall has been confirmed. Caregiver alerted!";
+          alertActions.classList.remove('hidden');
+
+          // Play constant high-priority siren
+          audioAlarm.play().catch(() => {});
+          
+          triggerCaregiverAlert();
+          break;
+
+        case "DISCONNECTED":
+          statusIconContainer.innerHTML = '<i class="fa-solid fa-hourglass-start text-gray-500"></i>';
+          statusText.textContent = "Disconnected";
+          statusText.className = "text-2xl font-black text-gray-500";
+          statusDesc.textContent = "Establish secure Bluetooth Link.";
+          break;
+
+        default:
+          statusIconContainer.innerHTML = '<i class="fa-solid fa-circle-question text-gray-400"></i>';
+          statusText.textContent = state;
+          statusText.className = "text-2xl font-black text-gray-400";
+          statusDesc.textContent = "Interpreting customized telemetry...";
+          break;
+      }
+    }
+
+    // Remotely reset the ESP32
+    btnRemoteCancel.addEventListener('click', async () => {
+      if (statusCharacteristic) {
+        try {
+          addLog("Sending remote 'CANCEL' command to ESP32 over BLE...");
+          // Send "CANCEL" command to ESP32 using TextEncoder
+          const encoder = new TextEncoder();
+          const data = encoder.encode("CANCEL");
+          await statusCharacteristic.writeValue(data);
+          // FIX: Changed double quotes to single quotes to resolve nested unescaped quote syntax errors
+          addLog('<span class="text-emerald-400">Cancel command acknowledged successfully!</span>');
+        } catch (err) {
+          addLog(`<span class="text-red-500">Failed to send Cancel command: ${err.message}</span>`);
+        }
+      }
+    });
+
+    // Simulate sending real alerts over web APIs (e.g. EmailJS, Twilio, etc.)
+    function triggerCaregiverAlert() {
+      const email = inputEmail.value.trim() || "unconfigured-caregiver@university.edu";
+      const coords = gpsStatusDisplay.textContent;
+      const alertType = selectMsgType.value;
+
+      addLog(`Sending Emergency Dispatch to caregiver: ${email}`);
+
+      if (alertType === "sim") {
+        simModalText.innerHTML = `
+          <strong>[SIMULATION ALERT SYSTEM]</strong><br><br>
+          A high-priority payload request was sent to dispatch server.<br><br>
+          <strong>Recipient:</strong> ${email}<br>
+          <strong>Message:</strong> "CRITICAL FALL DETECTED. Wearer has been immobile for 3 seconds. Emergency Services dispatch requested."<br>
+          <strong>Location:</strong> Map Link: <a href="https://maps.google.com/?q=${coords}" target="_blank" class="text-blue-400 underline">Google Maps GPS (${coords})</a>
+        `;
+        simModal.classList.remove('hidden');
+      } else {
+        // Option 2: Fallback to generating a clickable link for physical phone triggering
+        const smsMessage = encodeURIComponent(`EMERGENCY: A fall has been detected. Location: https://maps.google.com/?q=${coords}`);
+        addLog(`Fallback dispatch URL generated: <a href="mailto:${email}?subject=FALL%20SOS%20ALERT&body=${smsMessage}" class="text-blue-400 underline font-bold">CLICK TO MANUALLY SEND EMAIL</a>`);
+      }
+    }
